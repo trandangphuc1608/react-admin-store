@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react'
 import { Form, Input, Button, Card, message, Typography, Space, theme } from 'antd'
 import { UserOutlined, LockOutlined, MailOutlined } from '@ant-design/icons'
 import { useNavigate, Link } from 'react-router-dom'
-import { request } from '../../../utils/api'
+import api from '../../../utils/api'
 
 const { Title, Text } = Typography
 
@@ -62,21 +62,21 @@ const RegisterPage: React.FC = () => {
   const onFinish = async (values: RegisterFormValues) => {
     setLoading(true)
     try {
-      // Call register API
-      await request.post<RegisterResponse>('/auth/register', {
-        username: values.username,
+      // 1. Gọi đúng địa chỉ /api/Auth/register bằng 'api' thay vì 'request'
+      // 2. Ép chữ 'username' của React thành chữ 'name' để C# hiểu được
+      await api.post('/api/Auth/register', {
+        name: values.username, 
         email: values.email,
         password: values.password,
       })
 
-      message.success('Registration successful! Please login')
+      message.success('Đăng ký thành công! Vui lòng đăng nhập.')
       
-      // Redirect to login page
+      // Chuyển hướng về trang đăng nhập
       navigate('/auth/login')
-    } catch (error: unknown) {
-      const errorMessage = error && typeof error === 'object' && 'message' in error 
-        ? String(error.message) 
-        : 'Registration failed, please try again'
+    } catch (error: any) {
+      // Lấy câu thông báo lỗi từ C# (Ví dụ: "Email này đã được sử dụng")
+      const errorMessage = error.response?.data || error.response?.data?.message || 'Đăng ký thất bại, vui lòng thử lại!'
       message.error(errorMessage)
     } finally {
       setLoading(false)

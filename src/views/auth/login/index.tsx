@@ -1,10 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react'
-import { Form, Input, Button, Card, message, Typography, Space, Divider, theme } from 'antd'
-import { UserOutlined, LockOutlined, ThunderboltOutlined } from '@ant-design/icons'
+import React, { useState, useMemo } from 'react'
+import { Form, Input, Button, Card, message, Typography, Space, theme } from 'antd'
+import { UserOutlined, LockOutlined } from '@ant-design/icons'
 import { useNavigate, Link } from 'react-router-dom'
 import useUserStore from '../../../store/user'
-import { request } from '../../../utils/api'
-import { MOCK_USERS, isMockMode } from '../../../utils/mock'
+import api from '../../../utils/api'
 
 const { Title, Text } = Typography
 
@@ -13,23 +12,12 @@ interface LoginFormValues {
   password: string
 }
 
-interface LoginResponse {
-  token: string
-  user: {
-    id: string | number
-    username: string
-    email: string
-    avatar?: string
-  }
-}
-
 const LoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false)
   const [form] = Form.useForm()
   const navigate = useNavigate()
-  const login = useUserStore((state) => state.login)
-  const mockEnabled = isMockMode()
-  const { token } = theme.useToken()
+  const login = useUserStore((state) => state.login) 
+  const { token: themeToken } = theme.useToken()
 
   const toRgba = (color: string, alpha: number) => {
     if (!color) return `rgba(0,0,0,${alpha})`
@@ -52,65 +40,64 @@ const LoginPage: React.FC = () => {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: token.colorBgLayout,
+    backgroundColor: themeToken.colorBgLayout,
     backgroundImage: `
-      radial-gradient(circle at 15% 20%, ${toRgba(token.colorPrimary, 0.18)}, transparent 55%),
-      radial-gradient(circle at 85% 10%, ${toRgba(token.green8, 0.16)}, transparent 50%),
-      linear-gradient(0deg, ${toRgba(token.colorSplit, 0.8)} 1px, transparent 1px),
-      linear-gradient(90deg, ${toRgba(token.colorSplit, 0.6)} 1px, transparent 1px)
+      radial-gradient(circle at 15% 20%, ${toRgba(themeToken.colorPrimary, 0.18)}, transparent 55%),
+      radial-gradient(circle at 85% 10%, ${toRgba(themeToken.green8, 0.16)}, transparent 50%),
+      linear-gradient(0deg, ${toRgba(themeToken.colorSplit, 0.8)} 1px, transparent 1px),
+      linear-gradient(90deg, ${toRgba(themeToken.colorSplit, 0.6)} 1px, transparent 1px)
     `,
     backgroundSize: 'auto, auto, 32px 32px, 32px 32px',
     backgroundAttachment: 'fixed'
-  }), [token])
+  }), [themeToken])
 
-  // Auto-fill form in development mode for demo
-  useEffect(() => {
-    if (mockEnabled) {
-      const urlParams = new URLSearchParams(window.location.search)
-      const demoUser = urlParams.get('demo') || 'demo'
-      const mockUser = MOCK_USERS[demoUser as keyof typeof MOCK_USERS] || MOCK_USERS.demo
-      
-      form.setFieldsValue({
-        username: mockUser.username,
-        password: mockUser.password,
-      })
-    }
-  }, [form, mockEnabled])
-
+  // ===== ĐÂY LÀ TRÁI TIM CỦA TRANG ĐĂNG NHẬP =====
   const onFinish = async (values: LoginFormValues) => {
     setLoading(true)
     try {
-      // Call login API
-      const response = await request.post<LoginResponse>('/auth/login', {
-        username: values.username,
+      // 1. Gọi API thật lên backend ConnectDB
+      const response: any = await api.post('/api/Auth/login', {
+        email: values.username, // Giao diện dùng chữ username, nhưng gửi lên DB gửi chữ email
         password: values.password,
       })
 
-      // Login successful, save user info and token
-      login(response.user, response.token)
+      // 2. Lấy Token (Tùy cấu trúc JSON API trả về)
+      const accessToken = response.token || response.data?.token || response.accessToken;
 
-      message.success('Login successful!')
-      
-      // Redirect to home page or previously visited page
-      const redirect = new URLSearchParams(window.location.search).get('redirect') || '/dashboard'
-      navigate(redirect)
-    } catch (error: unknown) {
-      const errorMessage = error && typeof error === 'object' && 'message' in error 
-        ? String(error.message) 
-        : 'Login failed, please check your username and password'
+      if (accessToken) {
+        // 3. Lấy thông tin user TỪ BACKEND TRẢ VỀ (Phải hứng được biến 'role')
+        const backendUser = response.user || response.data?.user;
+        
+        const userInfo = backendUser || {
+          id: 1,
+          username: values.username.split('@')[0], 
+          email: values.username,
+          role: 'Customer', // Mặc định là khách nếu Backend không trả về
+          avatar: `https://api.dicebear.com/7.x/avataaars/svg?seed=${values.username}`
+        }
+
+        // 4. Bơm dữ liệu vào Zustand
+        login(userInfo, accessToken)
+
+        message.success('Đăng nhập thành công! Chào mừng trở lại.')
+        
+        // 5. CHIA NHÁNH CHUYỂN HƯỚNG BẰNG ROLE
+        // Nếu là Admin thì mở cửa vào Dashboard, ngược lại thì mời ra Store mua hàng
+        if (userInfo.role === 'Admin') {
+          navigate('/dashboard'); 
+        } else {
+          navigate('/store'); 
+        }
+
+      } else {
+        message.error('Server không trả về Token. Vui lòng kiểm tra lại Backend!')
+      }
+    } catch (error: any) {
+      const errorMessage = error.response?.data?.message || 'Đăng nhập thất bại, sai email hoặc mật khẩu!'
       message.error(errorMessage)
     } finally {
       setLoading(false)
     }
-  }
-
-  const handleQuickLogin = (userKey: keyof typeof MOCK_USERS) => {
-    const mockUser = MOCK_USERS[userKey]
-    form.setFieldsValue({
-      username: mockUser.username,
-      password: mockUser.password,
-    })
-    form.submit()
   }
 
   return (
@@ -123,8 +110,8 @@ const LoginPage: React.FC = () => {
       >
         <Space direction="vertical" size="large" style={{ width: '100%' }}>
           <div style={{ textAlign: 'center' }}>
-            <Title level={2}>Login</Title>
-            <Text type="secondary">Welcome back, please login to your account</Text>
+            <Title level={2}>ConnectDB Admin</Title>
+            <Text type="secondary">Đăng nhập bằng tài khoản quản trị viên</Text>
           </div>
 
           <Form
@@ -138,26 +125,26 @@ const LoginPage: React.FC = () => {
             <Form.Item
               name="username"
               rules={[
-                { required: true, message: 'Please enter username or email' },
-                { min: 3, message: 'Username must be at least 3 characters' },
+                { required: true, message: 'Vui lòng nhập Email' },
+                { type: 'email', message: 'Email không đúng định dạng!' }
               ]}
             >
               <Input
                 prefix={<UserOutlined />}
-                placeholder="Username or email"
+                placeholder="Nhập email của bạn (VD: admin@gmail.com)"
               />
             </Form.Item>
 
             <Form.Item
               name="password"
               rules={[
-                { required: true, message: 'Please enter password' },
-                { min: 6, message: 'Password must be at least 6 characters' },
+                { required: true, message: 'Vui lòng nhập mật khẩu' },
+                { min: 6, message: 'Mật khẩu phải từ 6 ký tự trở lên' },
               ]}
             >
               <Input.Password
                 prefix={<LockOutlined />}
-                placeholder="Password"
+                placeholder="Nhập mật khẩu"
               />
             </Form.Item>
 
@@ -168,54 +155,15 @@ const LoginPage: React.FC = () => {
                 loading={loading}
                 block
               >
-                Login
+                Đăng nhập
               </Button>
             </Form.Item>
           </Form>
 
-          {mockEnabled && (
-            <>
-              <Divider plain>Quick Login (Demo)</Divider>
-              <Space direction="vertical" style={{ width: '100%' }} size="small">
-                <Button
-                  icon={<ThunderboltOutlined />}
-                  onClick={() => handleQuickLogin('demo')}
-                  block
-                  style={{ marginBottom: 8 }}
-                >
-                  Login as Demo User
-                </Button>
-                <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-                  <Button
-                    size="small"
-                    onClick={() => handleQuickLogin('admin')}
-                    style={{ flex: 1 }}
-                  >
-                    Admin
-                  </Button>
-                  <Button
-                    size="small"
-                    onClick={() => handleQuickLogin('user')}
-                    style={{ flex: 1 }}
-                  >
-                    User
-                  </Button>
-                  <Button
-                    size="small"
-                    onClick={() => handleQuickLogin('demo')}
-                    style={{ flex: 1 }}
-                  >
-                    Demo
-                  </Button>
-                </Space>
-              </Space>
-            </>
-          )}
-
           <div style={{ textAlign: 'center', marginTop: 16 }}>
             <Text type="secondary">
-              Don't have an account?{' '}
-              <Link to="/auth/register">Sign up</Link>
+              Chưa có tài khoản?{' '}
+              <Link to="/auth/register">Đăng ký ngay</Link>
             </Text>
           </div>
         </Space>
@@ -225,4 +173,3 @@ const LoginPage: React.FC = () => {
 }
 
 export default LoginPage
-

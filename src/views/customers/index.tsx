@@ -3,7 +3,11 @@ import { Button, Card, DatePicker, Form, Input, Select, Space, Table, Tag, Typog
 import type { ColumnsType } from 'antd/es/table'
 import { PlusOutlined } from '@ant-design/icons'
 import { Customer, CustomerFilters, CustomerSource, CustomerStatus } from './types'
-import { createCustomer, deleteCustomer, getCustomers, updateCustomer } from '../../utils/mockData'
+
+// XÓA DÒNG NÀY: import { createCustomer, deleteCustomer, getCustomers, updateCustomer } from '../../utils/mockData'
+// THÊM DÒNG NÀY: Import file cấu hình axios gọi API thật
+import api from '../../utils/api' 
+
 import CustomerForm from './components/CustomerForm'
 import CustomerDetail from './components/CustomerDetail'
 
@@ -47,14 +51,16 @@ const CustomersPage = () => {
   const [formMode, setFormMode] = useState<'create' | 'edit'>('create')
   const [pagination, setPagination] = useState({ current: 1, pageSize: 10 })
 
+  // [API THẬT] - LẤY DANH SÁCH
   const loadCustomers = async () => {
     setLoading(true)
     try {
-      const data = await getCustomers()
+      const response: any = await api.get('/api/Customers')
+      const data = Array.isArray(response) ? response : response.data || []
       setCustomers(data)
     } catch (error) {
       console.error(error)
-      message.error('Failed to load customers. Please try again later.')
+      message.error('Không thể tải danh sách khách hàng. Vui lòng thử lại!')
     } finally {
       setLoading(false)
     }
@@ -95,25 +101,28 @@ const CustomersPage = () => {
     return filteredCustomers.slice(start, start + pagination.pageSize)
   }, [filteredCustomers, pagination])
 
+  // [API THẬT] - XÓA KHÁCH HÀNG
   const handleDelete = async (record: Customer) => {
     try {
-      await deleteCustomer(record.id)
-      message.success('Customer deleted')
+      await api.delete(`/api/Customers/${record.id}`)
+      message.success('Đã xóa khách hàng thành công!')
       loadCustomers()
-    } catch (error) {
+    } catch (error: any) {
       console.error(error)
-      message.error('Failed to delete customer. Please try again later.')
+      message.error(error.response?.data?.message || 'Lỗi khi xóa khách hàng.')
     }
   }
 
+  // [API THẬT] - CẬP NHẬT TRẠNG THÁI NHANH TRÊN BẢNG
   const handleStatusChange = async (record: Customer, status: CustomerStatus) => {
     try {
-      await updateCustomer(record.id, { status })
-      message.success('Status updated')
+      // Gửi toàn bộ data cũ lên kèm theo status mới (Chuẩn của hàm PUT C#)
+      await api.put(`/api/Customers/${record.id}`, { ...record, status })
+      message.success('Đã cập nhật trạng thái!')
       loadCustomers()
-    } catch (error) {
+    } catch (error: any) {
       console.error(error)
-      message.error('Failed to update status. Please try again later.')
+      message.error(error.response?.data?.message || 'Lỗi khi cập nhật trạng thái.')
     }
   }
 
@@ -163,7 +172,7 @@ const CustomersPage = () => {
     {
       title: 'Created At',
       dataIndex: 'createdAt',
-      render: value => new Date(value).toLocaleDateString(),
+      render: value => value ? new Date(value).toLocaleDateString() : 'N/A',
     },
     {
       title: 'Actions',
@@ -295,17 +304,19 @@ const CustomersPage = () => {
           onSubmit={async values => {
             try {
               if (formMode === 'create') {
-                await createCustomer(values)
+                // [API THẬT] - THÊM KHÁCH HÀNG
+                await api.post('/api/Customers', values)
                 message.success('Customer created successfully')
               } else if (selectedCustomer?.id) {
-                await updateCustomer(selectedCustomer.id, values)
+                // [API THẬT] - SỬA KHÁCH HÀNG
+                await api.put(`/api/Customers/${selectedCustomer.id}`, { ...values, id: selectedCustomer.id })
                 message.success('Customer updated')
               }
               setFormVisible(false)
               loadCustomers()
-            } catch (error) {
+            } catch (error: any) {
               console.error(error)
-              message.error('Failed to save customer. Please try again later.')
+              message.error(error.response?.data?.message || 'Failed to save customer. Please try again later.')
             }
           }}
         />
@@ -326,4 +337,3 @@ const CustomersPage = () => {
 }
 
 export default CustomersPage
-

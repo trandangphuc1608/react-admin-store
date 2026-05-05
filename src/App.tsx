@@ -22,8 +22,9 @@ const App: React.FC = () => {
     }
   }, [location.pathname, isAuthenticated, navigate])
 
-  // Don't show layout for auth pages
+  // Don't show admin layout for auth pages AND store pages
   const isAuthPage = location.pathname.startsWith('/auth/')
+  const isStorePage = location.pathname.startsWith('/store')
 
   return (
     <ConfigProvider theme={{
@@ -64,7 +65,7 @@ const App: React.FC = () => {
         lineHeight: themeConfig.typography.lineHeight,
       }
     }}>
-      {isAuthPage ? <Outlet /> : <PageLayout />}
+      {isAuthPage || isStorePage ? <Outlet /> : <PageLayout />}
     </ConfigProvider>
   )
 };

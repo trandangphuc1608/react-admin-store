@@ -1,57 +1,46 @@
-import { TeamOutlined, SafetyOutlined, SettingOutlined } from '@ant-design/icons'
-import type { AdminRouterItem } from '../../router'
-import TeamLayout from './teamLayout'
-import RolesPage from './roles'
-import RoleDetailPage from './roles/detail'
-import RolePermissionsPage from './roles/permissions'
+import React, { Suspense } from "react";
+import { IdcardOutlined } from "@ant-design/icons";
+import { AdminRouterItem } from "../../router";
+import { Spin } from "antd";
 
-const teamRoutes: AdminRouterItem[] = [
-  {
-    path: 'team',
-    element: <TeamLayout />,
-    meta: {
-      label: 'Team',
-      title: 'Team',
-      key: '/team',
-      icon: <TeamOutlined />,
-      order: 3,
-    },
-    children: [
-      {
-        path: 'roles',
-        element: <RolesPage />,
-        meta: {
-          label: 'Roles',
-          title: 'Roles',
-          key: '/team/roles',
-          icon: <SafetyOutlined />,
-        },
-      },
-      {
-        path: 'role/:roleId',
-        element: <RoleDetailPage />,
-        meta: {
-          label: 'Role Detail',
-          title: 'Role Detail',
-          key: '/team/role/:roleId',
-          icon: <SettingOutlined />,
-          hideInMenu: true,
-        },
-      },
-      {
-        path: 'role/:roleId/permissions',
-        element: <RolePermissionsPage />,
-        meta: {
-          label: 'Permissions',
-          title: 'Role Permissions',
-          key: '/team/role/:roleId/permissions',
-          icon: <SettingOutlined />,
-          hideInMenu: true,
-        },
-      },
-    ],
+// Load Layout và các trang con
+const TeamLayout = React.lazy(() => import("./teamLayout"));
+const TeamIndex = React.lazy(() => import(".")); // Trỏ tới index.tsx vừa tạo ở Bước 1
+const RolesIndex = React.lazy(() => import("./roles/index")); // Trang Roles
+
+export const teamRouter: AdminRouterItem = {
+  path: "/team",
+  element: (
+    <Suspense fallback={<div style={{ textAlign: 'center', padding: '50px' }}><Spin size="large" /></div>}>
+      <TeamLayout />
+    </Suspense>
+  ),
+  meta: {
+    key: "/team",
+    label: "Nhân sự",
+    icon: <IdcardOutlined />,
+    order: 7,
+    requiresAuth: true,
   },
-]
 
-export default teamRoutes
+  children: [
+    {
+      path: "", 
+      element: <TeamIndex />,
+      meta: {
+        label: "Danh sách",
+        key: "/team",
+      }
+    },
+    {
+      path: "roles", 
+      element: <RolesIndex />,
+      meta: {
+        label: "Vai trò",
+        key: "/team/roles",
+      }
+    }
+  ]
+};
 
+export default teamRouter;

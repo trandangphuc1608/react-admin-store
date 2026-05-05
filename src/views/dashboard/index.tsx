@@ -1,233 +1,195 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Line, Pie } from '@ant-design/charts'
-import { ArrowUpOutlined, FireOutlined, TeamOutlined } from '@ant-design/icons'
-import { Card, Col, List, Row, Skeleton, Space, Statistic, Tag, Typography, theme } from 'antd'
-import useConfigStore from '../../store/config'
-import type { DashboardStats } from '../../utils/mockData'
-import { getDashboardStats } from '../../utils/mockData'
-import { CustomerStatus } from '../customers/types'
+import React, { useEffect, useState } from 'react';
+import { Row, Col, Card, Statistic, Typography, Table, Tag, Space, message } from 'antd';
+import { 
+  DollarCircleOutlined, 
+  ShoppingCartOutlined, 
+  UserOutlined, 
+  AppstoreOutlined,
+  ArrowUpOutlined
+} from '@ant-design/icons';
+import api from '../../utils/api';
 
-const statusLabelMap: Record<CustomerStatus, string> = {
-  [CustomerStatus.Prospect]: 'Prospect',
-  [CustomerStatus.InProgress]: 'In Progress',
-  [CustomerStatus.Active]: 'Active',
-  [CustomerStatus.Churned]: 'Churned',
-}
+const { Title, Text } = Typography;
 
-const statusColorMap: Record<CustomerStatus, string> = {
-  [CustomerStatus.Prospect]: 'default',
-  [CustomerStatus.InProgress]: 'processing',
-  [CustomerStatus.Active]: 'success',
-  [CustomerStatus.Churned]: 'error',
-}
-
-const DashboardPage = () => {
-  const [stats, setStats] = useState<DashboardStats>()
-  const [loading, setLoading] = useState(true)
-  const { token } = theme.useToken()
-  const algorithms = useConfigStore(state => state.themeConfig._algorithm)
-  const isDarkMode = algorithms.includes('dark')
+const DashboardPage: React.FC = () => {
+  const [loading, setLoading] = useState(false);
+  const [stats, setStats] = useState({
+    totalRevenue: 0,
+    totalOrders: 0,
+    totalUsers: 0,
+    totalProducts: 0,
+  });
+  const [recentOrders, setRecentOrders] = useState<any[]>([]);
 
   useEffect(() => {
-    let mounted = true
-    const load = async () => {
-      setLoading(true)
-      try {
-        const nextStats = await getDashboardStats()
-        if (mounted) {
-          setStats(nextStats)
-        }
-      } finally {
-        if (mounted) setLoading(false)
-      }
+    fetchDashboardData();
+  }, []);
+
+  const fetchDashboardData = async () => {
+    setLoading(true);
+    try {
+      // Tung chiêu "Promise.all" để gọi 3 API cùng một lúc cho tốc độ bàn thờ
+      const [ordersRes, usersRes, productsRes] = await Promise.all([
+        api.get('/api/Orders').catch(() => ({ data: [] })),
+        api.get('/api/Users').catch(() => ({ data: [] })),
+        api.get('/api/Products').catch(() => ({ data: [] }))
+      ]);
+
+      const orders = ordersRes.data || ordersRes;
+      const users = usersRes.data || usersRes;
+      const products = productsRes.data || productsRes;
+
+      // Tính tổng doanh thu (Chỉ tính những đơn không bị Hủy)
+      const validOrders = Array.isArray(orders) ? orders : [];
+      const revenue = validOrders
+        .filter((o: any) => o.status !== 'Cancelled')
+        .reduce((sum: number, order: any) => sum + (order.totalAmount || 0), 0);
+
+      setStats({
+        totalRevenue: revenue,
+        totalOrders: validOrders.length,
+        totalUsers: Array.isArray(users) ? users.length : 0,
+        totalProducts: Array.isArray(products) ? products.length : 0,
+      });
+
+      // Lấy 5 đơn hàng mới nhất cho bảng Tóm tắt
+      const sortedOrders = [...validOrders].sort((a: any, b: any) => 
+        new Date(b.orderDate).getTime() - new Date(a.orderDate).getTime()
+      );
+      setRecentOrders(sortedOrders.slice(0, 5));
+
+    } catch (error) {
+      console.error(error);
+      message.error('Lỗi khi tải dữ liệu thống kê!');
+    } finally {
+      setLoading(false);
     }
-    load()
-    const timer = setInterval(load, 1000 * 60 * 5)
-    return () => {
-      mounted = false
-      clearInterval(timer)
-    }
-  }, [])
+  };
 
-  const metricCards = useMemo(() => ([
-    {
-      title: 'Total Customers',
-      value: stats?.totalCustomers ?? 0,
-      suffix: 'customers',
-      icon: <TeamOutlined style={{ color: '#1890ff' }} />,
-      trend: '+12% MoM',
+  // Cấu hình bảng Đơn hàng gần đây
+  const columns = [
+    { title: 'Mã ĐH', dataIndex: 'id', key: 'id', render: (id: number) => <Text strong>#{id}</Text> },
+    { 
+      title: 'Khách hàng', 
+      key: 'user', 
+      render: (_: any, record: any) => <Text>{record.user?.fullName || 'Khách vãng lai'}</Text> 
+    },
+    { 
+      title: 'Tổng tiền', 
+      dataIndex: 'totalAmount', 
+      key: 'totalAmount', 
+      render: (amount: number) => <Text type="danger" strong>{amount?.toLocaleString('vi-VN')} đ</Text> 
     },
     {
-      title: 'New Customers (Monthly)',
-      value: stats?.newCustomers ?? 0,
-      suffix: 'customers',
-      icon: <ArrowUpOutlined style={{ color: '#52c41a' }} />,
-      trend: '+8% YoY',
+      title: 'Trạng thái',
+      key: 'status',
+      render: (_: any, record: any) => {
+        let color = 'blue';
+        if (record.status === 'Processing') color = 'orange';
+        if (record.status === 'Shipping') color = 'cyan';
+        if (record.status === 'Completed') color = 'green';
+        if (record.status === 'Cancelled') color = 'red';
+        return <Tag color={color}>{record.status?.toUpperCase() || 'PENDING'}</Tag>;
+      },
     },
-    {
-      title: 'MRR',
-      value: stats?.monthlyRecurringRevenue ?? 0,
-      prefix: '¥',
-      icon: <FireOutlined style={{ color: '#fa8c16' }} />,
-      trend: '+5.6% QoQ',
+    { 
+      title: 'Ngày đặt', 
+      dataIndex: 'orderDate', 
+      key: 'orderDate', 
+      render: (date: string) => <Text type="secondary">{new Date(date).toLocaleString('vi-VN')}</Text> 
     },
-    {
-      title: 'Active Deals',
-      value: stats?.activeDeals ?? 0,
-      suffix: 'deals',
-      icon: <ArrowUpOutlined style={{ color: '#722ed1' }} />,
-      trend: '72% win rate',
-    },
-  ]), [stats])
-
-  const metricCardStyle = {
-    background: token.colorBgElevated,
-    border: `1px solid ${token.colorBorderSecondary}`,
-    borderRadius: token.borderRadiusLG,
-  }
-
-  const chartThemeConfig = isDarkMode ? { theme: 'classicDark' } : { theme: 'classic' }
-
-  if (loading && !stats) {
-    return <Skeleton active paragraph={{ rows: 12 }} />
-  }
+  ];
 
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      <Row gutter={[16, 16]}>
-        {metricCards.map(card => (
-          <Col key={card.title} xs={24} sm={12} lg={6}>
-            <Card styles={{ body: { padding: 16 } }} style={metricCardStyle}>
-              <Space align="start">
-                {card.icon}
-                <Statistic
-                  title={card.title}
-                  value={card.value}
-                  prefix={card.prefix}
-                  suffix={card.suffix}
-                  valueStyle={{ color: token.colorText }}
-                />
-              </Space>
-              <Typography.Text style={{ color: token.colorTextSecondary }}>{card.trend}</Typography.Text>
-            </Card>
-          </Col>
-        ))}
+    <div style={{ padding: 24 }}>
+      <Title level={3} style={{ marginBottom: 24 }}>🚀 Tổng quan Kinh doanh</Title>
+
+      {/* 4 THẺ THỐNG KÊ (CARDS) */}
+      <Row gutter={[24, 24]} style={{ marginBottom: 24 }}>
+        <Col xs={24} sm={12} lg={6}>
+          <Card bordered={false} style={{ borderRadius: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+            <Statistic
+              title={<Text type="secondary" style={{ fontSize: 16 }}>Tổng Doanh Thu</Text>}
+              value={stats.totalRevenue}
+              precision={0}
+              valueStyle={{ color: '#cf1322', fontWeight: 'bold' }}
+              prefix={<DollarCircleOutlined />}
+              suffix="đ"
+            />
+          </Card>
+        </Col>
+        <Col xs={24} sm={12} lg={6}>
+          <Card bordered={false} style={{ borderRadius: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+            <Statistic
+              title={<Text type="secondary" style={{ fontSize: 16 }}>Tổng Đơn Hàng</Text>}
+              value={stats.totalOrders}
+              valueStyle={{ color: '#fa8c16', fontWeight: 'bold' }}
+              prefix={<ShoppingCartOutlined />}
+            />
+          </Card>
+        </Col>
+        <Col xs={24} sm={12} lg={6}>
+          <Card bordered={false} style={{ borderRadius: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+            <Statistic
+              title={<Text type="secondary" style={{ fontSize: 16 }}>Khách Hàng</Text>}
+              value={stats.totalUsers}
+              valueStyle={{ color: '#1890ff', fontWeight: 'bold' }}
+              prefix={<UserOutlined />}
+              suffix={
+                <Space style={{ fontSize: 12, color: '#52c41a', marginLeft: 8 }}>
+                  <ArrowUpOutlined />
+                </Space>
+              }
+            />
+          </Card>
+        </Col>
+        <Col xs={24} sm={12} lg={6}>
+          <Card bordered={false} style={{ borderRadius: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}>
+            <Statistic
+              title={<Text type="secondary" style={{ fontSize: 16 }}>Sản Phẩm</Text>}
+              value={stats.totalProducts}
+              valueStyle={{ color: '#52c41a', fontWeight: 'bold' }}
+              prefix={<AppstoreOutlined />}
+            />
+          </Card>
+        </Col>
       </Row>
 
-      <Row gutter={[16, 16]}>
+      {/* BẢNG ĐƠN HÀNG MỚI NHẤT */}
+      <Row gutter={[24, 24]}>
         <Col xs={24} lg={16}>
-          <Card title="Revenue Trend" extra={<Typography.Text type="secondary">Last 6 months</Typography.Text>}>
-            {stats ? (
-              <Line
-                data={stats.revenueTrend}
-                xField="month"
-                yField="revenue"
-                smooth
-                height={320}
-                point={{ sizeField: 5 }}
-                xAxis={{
-                  label: { style: { fill: token.colorTextSecondary } },
-                  line: { style: { stroke: token.colorBorderSecondary } },
-                  tickLine: { style: { stroke: token.colorBorderSecondary } },
-                }}
-                yAxis={{
-                  label: { style: { fill: token.colorTextSecondary } },
-                  grid: { line: { style: { stroke: token.colorSplit, lineDash: [4, 4] } } },
-                }}
-                tooltip={{
-                  formatter: (datum: { revenue: number }) => ({
-                    name: 'Revenue',
-                    value: `¥${datum.revenue.toLocaleString()}`,
-                  }),
-                }}
-                {...chartThemeConfig}
-              />
-            ) : (
-              <Skeleton active />
-            )}
+          <Card 
+            title="🛒 Đơn hàng mới nhất" 
+            bordered={false} 
+            style={{ borderRadius: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.05)' }}
+          >
+            <Table 
+              columns={columns} 
+              dataSource={recentOrders} 
+              rowKey="id" 
+              pagination={false}
+              loading={loading}
+            />
           </Card>
         </Col>
         <Col xs={24} lg={8}>
-          <Card title="Customer Sources">
-            {stats ? (
-              <Pie
-                data={stats.sourceDistribution}
-                angleField="value"
-                colorField="type"
-                innerRadius={0.5}
-                height={320}
-                legend={{
-                  position: 'bottom',
-                  itemName: { style: { fill: token.colorTextSecondary } },
-                }}
-                label={{
-                  text: 'value',
-                  style: { fontWeight: 600, fill: token.colorText },
-                }}
-                {...chartThemeConfig}
-              />
-            ) : (
-              <Skeleton active />
-            )}
+          <Card 
+            title="💡 Mẹo Quản trị" 
+            bordered={false} 
+            style={{ borderRadius: 12, boxShadow: '0 2px 8px rgba(0,0,0,0.05)', height: '100%' }}
+          >
+            <Typography.Paragraph>
+              <ul>
+                <li><Text strong>Doanh thu</Text> được tính dựa trên tổng các đơn hàng không bị hủy.</li>
+                <li>Hãy cập nhật trạng thái đơn hàng thường xuyên ở mục <Text strong>Quản lý Đơn hàng</Text> để khách hàng theo dõi.</li>
+                <li>Để thêm sản phẩm mới, truy cập mục <Text strong>Sản phẩm</Text> ở menu bên trái.</li>
+              </ul>
+            </Typography.Paragraph>
           </Card>
         </Col>
       </Row>
+    </div>
+  );
+};
 
-      <Row gutter={[16, 16]}>
-        <Col xs={24} lg={12}>
-          <Card title="Recent Activity">
-            <List
-              dataSource={stats?.recentActivities ?? []}
-              renderItem={activity => (
-                <List.Item>
-                  <List.Item.Meta
-                    title={
-                      <Space>
-                        <Typography.Text strong>{activity.summary}</Typography.Text>
-                        {activity.statusAfter && (
-                          <Tag color={statusColorMap[activity.statusAfter]}>{statusLabelMap[activity.statusAfter]}</Tag>
-                        )}
-                      </Space>
-                    }
-                    description={`${activity.actor} · ${new Date(activity.timestamp).toLocaleString()}`}
-                  />
-                </List.Item>
-              )}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} lg={12}>
-          <Card title="Health Insights">
-            <List
-              dataSource={[
-                {
-                  title: 'Follow-up Reminder',
-                  description: 'Four prospects have been idle for over 7 days. Reach out soon to improve conversion.',
-                },
-                {
-                  title: 'Expansion Opportunity',
-                  description: 'Atlas Logistics active usage grew 32%. Consider pitching an upgraded plan.',
-                },
-                {
-                  title: 'Renewal Alert',
-                  description: 'Two enterprise contracts expire within 30 days. Prepare renewal strategies.',
-                },
-              ]}
-              renderItem={item => (
-                <List.Item>
-                  <List.Item.Meta
-                    title={<Typography.Text strong>{item.title}</Typography.Text>}
-                    description={item.description}
-                  />
-                </List.Item>
-              )}
-            />
-          </Card>
-        </Col>
-      </Row>
-    </Space>
-  )
-}
-
-export default DashboardPage
-
+export default DashboardPage;

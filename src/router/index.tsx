@@ -46,6 +46,7 @@ const routeModules = await loadRouteModules()
 
 // Separate auth routes and protected routes
 const authRoutes: AdminRouterItem[] = []
+const storeRoutes: AdminRouterItem[] = []
 const protectedRoutes: AdminRouterItem[] = []
 
 const wrapWithProtectedRoute = (route: AdminRouterItem): AdminRouterItem => {
@@ -70,6 +71,7 @@ routeModules.forEach(route => {
 
 export const routes: AdminRouterItem[] = [
   ...authRoutes,
+  ...storeRoutes,
   ...protectedRoutes,
   {
     path: '*',
